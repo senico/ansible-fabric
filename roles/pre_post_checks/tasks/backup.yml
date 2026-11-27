@@ -1,0 +1,27 @@
+---
+- name: Ensure backup directory exists for host
+  ansible.builtin.file:
+    path: "{{ fabric_backup_dir }}/{{ fabric_run_id }}/{{ inventory_hostname }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  run_once: false
+  tags: [backup, pre_post]
+
+- name: Backup IOS / IOS-XE running configuration
+  cisco.ios.ios_config:
+    backup: true
+    backup_options:
+      dir_path: "{{ fabric_backup_dir }}/{{ fabric_run_id }}/{{ inventory_hostname }}"
+      filename: "{{ inventory_hostname }}_pre_running.cfg"
+  when: ansible_network_os == "cisco.ios.ios"
+  tags: [backup, pre_post]
+
+- name: Backup NX-OS running configuration
+  cisco.nxos.nxos_config:
+    backup: true
+    backup_options:
+      dir_path: "{{ fabric_backup_dir }}/{{ fabric_run_id }}/{{ inventory_hostname }}"
+      filename: "{{ inventory_hostname }}_pre_running.cfg"
+  when: ansible_network_os == "cisco.nxos.nxos"
+  tags: [backup, pre_post]

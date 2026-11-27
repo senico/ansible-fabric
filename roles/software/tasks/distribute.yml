@@ -1,0 +1,197 @@
+---
+- name: Resolve FTP settings and model family from device facts or extra-vars
+  ansible.builtin.set_fact:
+    _ftp_server: "{{ firmware_ftp_server | default(lookup('env', 'FTP_SERVER'), true) }}"
+    _ftp_path: "{{ firmware_ftp_path | default(lookup('env', 'FTP_PATH'), true) }}"
+    _ftp_user: "{{ firmware_ftp_user | default(lookup('env', 'FTP_USER'), true) }}"
+    _ftp_password: "{{ firmware_ftp_password | default(lookup('env', 'FTP_PASSWORD'), true) }}"
+    _ftp_category: "{{ firmware_ftp_category | default('Routers' if 'routers' in group_names else 'Switches', true) }}"
+    _ftp_model: >-
+      {%- set m = ansible_net_model | default('') -%}
+      {%- if firmware_ftp_model | default('') | length > 0 -%}
+        {{ firmware_ftp_model }}
+      {%- elif m is search('(?i)(N9K|Nexus\\s*9000|N9000)') -%}
+        N9000
+      {%- elif m is search('(?i)^C9\\d{3}') -%}
+        {{ (m | regex_search('(?i)^(C9\\d{3})')) | upper }}
+      {%- elif m is search('(?i)^C?8\\d{3}') -%}
+        {{ m | regex_replace('(?i)^C?(8\\d{3}).*$', '\\1') }}
+      {%- elif m is search('(?i)^(?:ISR|ASR)?\\d{4}') -%}
+        {{ m | regex_replace('(?i)^(?:ISR|ASR)?(\\d{4}).*$', '\\1') }}
+      {%- else -%}
+        {{ m | regex_replace('/.*$', '') }}
+      {%- endif -%}
+  no_log: true
+  when:
+    - firmware_transfer_method == "ftp"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Ensure FTP server and device model are resolved when using FTP transfer
+  ansible.builtin.assert:
+    that:
+      - _ftp_server | default('') | length > 0
+      - _ftp_model | default('') | length > 0
+    fail_msg: >-
+      FTP_SERVER and device model must be set for FTP download
+      (run with preflight tag so ansible_net_model is gathered, and set FTP_SERVER / -e firmware_ftp_server=...).
+  when:
+    - firmware_transfer_method == "ftp"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Build FTP source URL for firmware download
+  ansible.builtin.set_fact:
+    firmware_ftp_url: >-
+      ftp://{{
+        (_ftp_user ~ ':' ~ _ftp_password ~ '@')
+        if (_ftp_user | default('') | length > 0)
+        else ''
+      }}{{ _ftp_server }}{{
+        ('/' ~ (_ftp_path | trim('/')))
+        if (_ftp_path | default('') | trim('/') | length > 0)
+        else ''
+      }}/{{ _ftp_category }}/{{ _ftp_model }}/{{ target_image_filename }}
+  no_log: "{{ _ftp_password | default('') | length > 0 }}"
+  when:
+    - firmware_transfer_method == "ftp"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Copy firmware image to IOS / IOS-XE device from FTP server
+  cisco.ios.ios_command:
+    commands:
+      - command: "copy {{ firmware_ftp_url }} {{ firmware_filesystem }}{{ target_image_filename }}"
+        prompt: "Destination filename"
+        answer: "{{ target_image_filename }}"
+  vars:
+    ansible_command_timeout: "{{ firmware_reboot_timeout }}"
+  no_log: "{{ _ftp_password | default('') | length > 0 }}"
+  when:
+    - firmware_transfer_method == "ftp"
+    - ansible_network_os == "cisco.ios.ios"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Copy firmware image to NX-OS device from FTP server
+  cisco.nxos.nxos_command:
+    commands:
+      - "copy {{ firmware_ftp_url }} {{ firmware_filesystem }}{{ target_image_filename }} vrf {{ nxos_mgmt_vrf }}"
+  vars:
+    ansible_command_timeout: "{{ firmware_reboot_timeout }}"
+  no_log: "{{ _ftp_password | default('') | length > 0 }}"
+  when:
+    - firmware_transfer_method == "ftp"
+    - ansible_network_os == "cisco.nxos.nxos"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Verify local firmware image exists on control node (SCP mode)
+  ansible.builtin.stat:
+    path: "{{ fabric_image_dir }}/{{ target_image_filename }}"
+  register: local_image_stat
+  delegate_to: localhost
+  when:
+    - firmware_transfer_method == "scp"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Fail if local firmware image is missing (SCP mode)
+  ansible.builtin.assert:
+    that:
+      - local_image_stat.stat.exists
+    fail_msg: "Firmware image {{ fabric_image_dir }}/{{ target_image_filename }} not found on control node."
+  when:
+    - firmware_transfer_method == "scp"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Copy firmware image to IOS / IOS-XE device via SCP
+  ansible.netcommon.net_put:
+    src: "{{ fabric_image_dir }}/{{ target_image_filename }}"
+    dest: "{{ firmware_filesystem }}{{ target_image_filename }}"
+    protocol: scp
+  when:
+    - firmware_transfer_method == "scp"
+    - ansible_network_os == "cisco.ios.ios"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Copy firmware image to NX-OS device via SCP
+  cisco.nxos.nxos_file_copy:
+    local_file: "{{ fabric_image_dir }}/{{ target_image_filename }}"
+    remote_file: "{{ target_image_filename }}"
+    file_system: "{{ firmware_filesystem }}"
+    connect_ssh_port: 22
+  when:
+    - firmware_transfer_method == "scp"
+    - ansible_network_os == "cisco.nxos.nxos"
+    - not (image_present_on_device | default(false) | bool)
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Verify MD5 checksum on IOS / IOS-XE
+  cisco.ios.ios_command:
+    commands:
+      - "verify /md5 {{ firmware_filesystem }}{{ target_image_filename }} {{ target_image_md5 }}"
+  register: ios_md5_result
+  failed_when: "'Verified' not in ios_md5_result.stdout[0]"
+  when:
+    - ansible_network_os == "cisco.ios.ios"
+    - firmware_verify_md5 | bool
+    - target_image_md5 | default('') | length > 0
+  tags: [distribute, verify_image, upgrade, firmware]
+
+- name: Verify MD5 checksum on NX-OS
+  cisco.nxos.nxos_command:
+    commands:
+      - "show file {{ firmware_filesystem }}{{ target_image_filename }} md5sum"
+  register: nxos_md5_result
+  failed_when: target_image_md5 not in nxos_md5_result.stdout[0]
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - firmware_verify_md5 | bool
+    - target_image_md5 | default('') | length > 0
+  tags: [distribute, verify_image, upgrade, firmware]
+
+- name: Run NX-OS install impact and incompatibility checks
+  cisco.nxos.nxos_command:
+    commands:
+      - "show install all impact nxos {{ firmware_filesystem }}{{ target_image_filename }}"
+      - "show incompatibility-all nxos {{ firmware_filesystem }}{{ target_image_filename }}"
+  vars:
+    ansible_command_timeout: "{{ firmware_reboot_timeout }}"
+  register: nxos_impact_result
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - nxos_pre_upgrade_impact_check | bool
+  tags: [distribute, verify_image, upgrade, firmware]
+
+- name: Ensure report directory exists for NX-OS pre-upgrade checks
+  ansible.builtin.file:
+    path: "{{ fabric_report_dir }}/{{ inventory_hostname }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - nxos_pre_upgrade_impact_check | bool
+  tags: [distribute, verify_image, upgrade, firmware]
+
+- name: Save NX-OS impact and incompatibility report
+  ansible.builtin.copy:
+    dest: "{{ fabric_report_dir }}/{{ inventory_hostname }}/nxos_pre_upgrade_checks.txt"
+    mode: "0644"
+    content: |
+      ====================================================================
+      NX-OS PRE-UPGRADE CHECKS: {{ inventory_hostname }} ({{ target_image_filename }})
+      ====================================================================
+      --- show install all impact nxos {{ firmware_filesystem }}{{ target_image_filename }} ---
+      {{ nxos_impact_result.stdout[0] }}
+
+      --- show incompatibility-all nxos {{ firmware_filesystem }}{{ target_image_filename }} ---
+      {{ nxos_impact_result.stdout[1] }}
+  delegate_to: localhost
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - nxos_pre_upgrade_impact_check | bool
+  tags: [distribute, verify_image, upgrade, firmware]

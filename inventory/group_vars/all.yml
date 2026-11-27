@@ -1,0 +1,10 @@
+---
+# Common connection & operational defaults
+ansible_connection: ansible.netcommon.network_cli
+ansible_become: true
+ansible_become_method: enable
+
+# Directories for backups, pre/post snapshots, and reports
+fabric_backup_dir: "{{ playbook_dir }}/../backups"
+fabric_report_dir: "{{ playbook_dir }}/../reports"
+fabric_image_dir: "{{ playbook_dir }}/../images"

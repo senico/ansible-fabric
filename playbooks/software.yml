@@ -1,0 +1,51 @@
+---
+- name: Bulk firmware distribution and OS upgrade with pre/post validation
+  hosts: "{{ target_hosts | default('all') }}"
+  gather_facts: false
+  serial: "{{ upgrade_batch_size | default(1) }}"
+  max_fail_percentage: 0
+
+  pre_tasks:
+    - name: Require explicit --limit or target_hosts (or per-change inventory) before running
+      ansible.builtin.assert:
+        that:
+          - (ansible_limit is defined) or (target_hosts is defined and target_hosts != 'all') or ((inventory_file | default('') | basename) != 'hosts') or (allow_all_hosts | default(false) | bool)
+        fail_msg: "Safety stop: pass -l / AWX Limit, -e target_hosts=..., or -e allow_all_hosts=true."
+      run_once: true
+      tags: [always]
+
+    - name: Prevent upgrading wave_1 and wave_2 in the same run
+      ansible.builtin.assert:
+        that:
+          - >-
+            (ansible_play_hosts_all | intersect(groups['wave_1'] | default([])) | length == 0)
+            or (ansible_play_hosts_all | intersect(groups['wave_2'] | default([])) | length == 0)
+        fail_msg: >-
+          Safety stop: both wave_1 and wave_2 hosts are targeted in this upgrade run!
+          Run one wave at a time (-l wave_1, verify, then -l wave_2) or pass firmware_copy_only=true for staging.
+      run_once: true
+      when: not (firmware_copy_only | bool)
+      tags: [always]
+
+    - name: Run pre-upgrade config backup
+      ansible.builtin.include_role:
+        name: pre_post_checks
+        tasks_from: backup.yml
+      tags: [backup, pre_post]
+
+    - name: Run pre-upgrade operational checks
+      ansible.builtin.include_role:
+        name: pre_post_checks
+        tasks_from: pre_checks.yml
+      tags: [pre_checks, pre_post]
+
+  roles:
+    - role: software
+      tags: [firmware]
+
+  post_tasks:
+    - name: Run post-upgrade operational checks and validation
+      ansible.builtin.include_role:
+        name: pre_post_checks
+        tasks_from: post_checks.yml
+      tags: [post_checks, pre_post]

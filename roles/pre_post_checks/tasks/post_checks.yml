@@ -1,0 +1,94 @@
+---
+- name: Ensure report directory exists for host
+  ansible.builtin.file:
+    path: "{{ fabric_report_dir }}/{{ fabric_run_id }}/{{ inventory_hostname }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  tags: [post_checks, pre_post]
+
+- name: Gather IOS / IOS-XE post-check command outputs
+  cisco.ios.ios_command:
+    commands: "{{ pre_post_commands_ios }}"
+  register: post_ios_output
+  when: ansible_network_os == "cisco.ios.ios"
+  tags: [post_checks, pre_post]
+
+- name: Gather NX-OS post-check command outputs
+  cisco.nxos.nxos_command:
+    commands: "{{ pre_post_commands_nxos }}"
+  register: post_nxos_output
+  when: ansible_network_os == "cisco.nxos.nxos"
+  tags: [post_checks, pre_post]
+
+- name: Gather NX-OS optional routing post-check outputs
+  cisco.nxos.nxos_command:
+    commands: "{{ item }}"
+  loop: "{{ pre_post_commands_nxos_optional }}"
+  register: post_nxos_optional_output
+  failed_when: false
+  when: ansible_network_os == "cisco.nxos.nxos"
+  tags: [post_checks, pre_post]
+
+- name: Set normalized post-check facts
+  ansible.builtin.set_fact:
+    post_check_results: >-
+      {%- if ansible_network_os == 'cisco.ios.ios' -%}
+        {{ post_ios_output.stdout }}
+      {%- else -%}
+        {%- set opt_outputs = [] -%}
+        {%- for res in post_nxos_optional_output.results -%}
+          {%- set _ = opt_outputs.append((res.stdout[0] | default('Not enabled / N/A')) if (res.stdout is defined and res.stdout | length > 0) else 'Not enabled / N/A') -%}
+        {%- endfor -%}
+        {{ post_nxos_output.stdout + opt_outputs }}
+      {%- endif -%}
+    post_check_commands: >-
+      {{
+        pre_post_commands_ios
+        if ansible_network_os == 'cisco.ios.ios'
+        else (pre_post_commands_nxos + pre_post_commands_nxos_optional)
+      }}
+    post_up_interfaces_count: >-
+      {{
+        (
+          (post_ios_output.stdout[1] | regex_findall('(?im)\bup\s+up\b') | length)
+          if ansible_network_os == 'cisco.ios.ios'
+          else (post_nxos_output.stdout[2] | regex_findall('(?im)\bconnected\b') | length)
+        )
+      }}
+  tags: [post_checks, pre_post]
+
+- name: Save post-check snapshot report
+  ansible.builtin.copy:
+    dest: "{{ fabric_report_dir }}/{{ fabric_run_id }}/{{ inventory_hostname }}/post_check.txt"
+    mode: "0644"
+    content: |
+      ====================================================================
+      POST-CHECK SNAPSHOT: {{ inventory_hostname }} ({{ ansible_network_os }})
+      ====================================================================
+      {% for cmd in post_check_commands %}
+      --- COMMAND: {{ cmd }} ---
+      {{ post_check_results[loop.index0] }}
+
+      {% endfor %}
+  delegate_to: localhost
+  tags: [post_checks, pre_post]
+
+- name: Validate no interfaces dropped compared to pre-check
+  ansible.builtin.assert:
+    that:
+      - (post_up_interfaces_count | int) >= (pre_up_interfaces_count | int)
+    fail_msg: >-
+      Interface count dropped on {{ inventory_hostname }}!
+      Pre-check up/up: {{ pre_up_interfaces_count }}, Post-check up/up: {{ post_up_interfaces_count }}.
+    success_msg: >-
+      Interface count healthy on {{ inventory_hostname }}
+      (Pre: {{ pre_up_interfaces_count }}, Post: {{ post_up_interfaces_count }}).
+  when:
+    - pre_up_interfaces_count is defined
+    - fail_on_interface_drop | bool
+  tags: [post_checks, pre_post]
+
+- name: Generate maintenance reports
+  ansible.builtin.include_tasks: report.yml
+  tags: [post_checks, pre_post, report]

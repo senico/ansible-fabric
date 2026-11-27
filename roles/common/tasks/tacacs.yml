@@ -1,0 +1,104 @@
+---
+- name: Configure TACACS+ servers on IOS / IOS-XE
+  cisco.ios.ios_config:
+    lines:
+      - "aaa new-model"
+      - "ip tacacs source-interface {{ tacacs_source_interface }}"
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [tacacs, aaa, common]
+
+- name: Define individual TACACS+ server objects on IOS / IOS-XE
+  cisco.ios.ios_config:
+    parents: "tacacs server {{ item.name }}"
+    lines:
+      - "address ipv4 {{ item.host }}"
+      - "key {{ item.key }}"
+      - "timeout {{ item.timeout | default(5) }}"
+  loop: "{{ tacacs_servers }}"
+  loop_control:
+    label: "{{ item.name }} ({{ item.host }})"
+  no_log: true
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [tacacs, aaa, common]
+
+- name: Configure TACACS+ server group and AAA methods on IOS / IOS-XE
+  cisco.ios.ios_config:
+    parents: "aaa group server tacacs+ {{ tacacs_group_name }}"
+    lines: "{{ tacacs_servers | map(attribute='name') | map('regex_replace', '^(.*)$', 'server name \\1') | list }}"
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [tacacs, aaa, common]
+
+- name: Apply AAA authentication, authorization, and accounting on IOS / IOS-XE
+  cisco.ios.ios_config:
+    lines:
+      - "aaa authentication login default group {{ tacacs_group_name }} local"
+      - "aaa authentication enable default group {{ tacacs_group_name }} enable"
+      - "aaa authorization exec default group {{ tacacs_group_name }} local if-authenticated"
+      - "aaa authorization commands 15 default group {{ tacacs_group_name }} local if-authenticated"
+      - "aaa accounting exec default start-stop group {{ tacacs_group_name }}"
+      - "aaa accounting commands 15 default start-stop group {{ tacacs_group_name }}"
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [tacacs, aaa, common]
+
+- name: Enable TACACS+ feature on NX-OS
+  cisco.nxos.nxos_feature:
+    feature: tacacs+
+    state: enabled
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [tacacs, aaa, common]
+
+- name: Configure TACACS+ servers on NX-OS
+  cisco.nxos.nxos_config:
+    lines:
+      - "tacacs-server host {{ item.host }} key 0 {{ item.key }} timeout {{ item.timeout | default(5) }}"
+  loop: "{{ tacacs_servers }}"
+  loop_control:
+    label: "{{ item.name }} ({{ item.host }})"
+  no_log: true
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [tacacs, aaa, common]
+
+- name: Configure TACACS+ source interface on NX-OS
+  cisco.nxos.nxos_config:
+    lines:
+      - "ip tacacs source-interface {{ tacacs_source_interface }}"
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [tacacs, aaa, common]
+
+- name: Configure TACACS+ server group VRF on NX-OS
+  cisco.nxos.nxos_config:
+    parents: "aaa group server tacacs+ {{ tacacs_group_name }}"
+    lines:
+      - "use-vrf {{ nxos_mgmt_vrf }}"
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [tacacs, aaa, common]
+
+- name: Add servers to NX-OS TACACS+ group
+  cisco.nxos.nxos_config:
+    parents: "aaa group server tacacs+ {{ tacacs_group_name }}"
+    lines:
+      - "server {{ item.host }}"
+  loop: "{{ tacacs_servers }}"
+  loop_control:
+    label: "{{ item.host }}"
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [tacacs, aaa, common]
+
+- name: Apply AAA login and accounting on NX-OS
+  cisco.nxos.nxos_config:
+    lines:
+      - "aaa authentication login default group {{ tacacs_group_name }} local"
+      - "aaa authorization commands default group {{ tacacs_group_name }} local"
+      - "aaa accounting default group {{ tacacs_group_name }}"
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [tacacs, aaa, common]

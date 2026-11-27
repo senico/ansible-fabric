@@ -1,0 +1,14 @@
+---
+- name: Save IOS / IOS-XE configuration
+  cisco.ios.ios_config:
+    save_when: modified
+  when:
+    - ansible_network_os == "cisco.ios.ios"
+    - save_config_on_change | bool
+
+- name: Save NX-OS configuration
+  cisco.nxos.nxos_config:
+    save_when: modified
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - save_config_on_change | bool

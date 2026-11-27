@@ -1,0 +1,4 @@
+---
+- name: Master fabric automation playbook
+  ansible.builtin.import_playbook: common.yml
+  tags: [common]

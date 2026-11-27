@@ -1,0 +1,14 @@
+---
+firmware_transfer_method: ftp
+firmware_copy_only: false
+firmware_install_mode: true
+firmware_verify_md5: true
+firmware_reboot_timeout: 900
+firmware_connect_delay: 60
+min_free_space_mb: 1500
+
+# NX-OS specific upgrade defaults
+nxos_maintenance_mode: true
+nxos_exit_maintenance_mode: true
+nxos_check_vpc_standby: true
+nxos_pre_upgrade_impact_check: true

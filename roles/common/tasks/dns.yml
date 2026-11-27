@@ -1,0 +1,29 @@
+---
+- name: Configure DNS on IOS / IOS-XE
+  cisco.ios.ios_config:
+    lines:
+      - "{{ 'ip domain lookup' if (dns_lookup_enabled | bool) else 'no ip domain lookup' }}"
+      - "ip domain name {{ dns_domain_name }}"
+      - "ip name-server {{ dns_servers | join(' ') }}"
+      - "ip domain lookup source-interface {{ dns_source_interface }}"
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [dns, common]
+
+- name: Configure DNS on NX-OS
+  cisco.nxos.nxos_config:
+    lines:
+      - "{{ 'ip domain-lookup' if (dns_lookup_enabled | bool) else 'no ip domain-lookup' }}"
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [dns, common]
+
+- name: Configure DNS VRF settings on NX-OS
+  cisco.nxos.nxos_config:
+    parents: "vrf context {{ nxos_mgmt_vrf }}"
+    lines:
+      - "ip domain-name {{ dns_domain_name }}"
+      - "ip name-server {{ dns_servers | join(' ') }}"
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [dns, common]

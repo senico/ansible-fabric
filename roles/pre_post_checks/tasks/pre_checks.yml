@@ -1,0 +1,80 @@
+---
+- name: Ensure report directory exists for host
+  ansible.builtin.file:
+    path: "{{ fabric_report_dir }}/{{ fabric_run_id }}/{{ inventory_hostname }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  tags: [pre_checks, pre_post]
+
+- name: Gather IOS / IOS-XE pre-check command outputs
+  cisco.ios.ios_command:
+    commands: "{{ pre_post_commands_ios }}"
+  register: pre_ios_output
+  when: ansible_network_os == "cisco.ios.ios"
+  tags: [pre_checks, pre_post]
+
+- name: Gather NX-OS pre-check command outputs
+  cisco.nxos.nxos_command:
+    commands: "{{ pre_post_commands_nxos }}"
+  register: pre_nxos_output
+  when: ansible_network_os == "cisco.nxos.nxos"
+  tags: [pre_checks, pre_post]
+
+- name: Gather NX-OS optional routing pre-check outputs
+  cisco.nxos.nxos_command:
+    commands: "{{ item }}"
+  loop: "{{ pre_post_commands_nxos_optional }}"
+  register: pre_nxos_optional_output
+  failed_when: false
+  when: ansible_network_os == "cisco.nxos.nxos"
+  tags: [pre_checks, pre_post]
+
+- name: Set normalized pre-check facts
+  ansible.builtin.set_fact:
+    pre_check_results: >-
+      {%- if ansible_network_os == 'cisco.ios.ios' -%}
+        {{ pre_ios_output.stdout }}
+      {%- else -%}
+        {%- set opt_outputs = [] -%}
+        {%- for res in pre_nxos_optional_output.results -%}
+          {%- set _ = opt_outputs.append((res.stdout[0] | default('Not enabled / N/A')) if (res.stdout is defined and res.stdout | length > 0) else 'Not enabled / N/A') -%}
+        {%- endfor -%}
+        {{ pre_nxos_output.stdout + opt_outputs }}
+      {%- endif -%}
+    pre_check_commands: >-
+      {{
+        pre_post_commands_ios
+        if ansible_network_os == 'cisco.ios.ios'
+        else (pre_post_commands_nxos + pre_post_commands_nxos_optional)
+      }}
+    pre_up_interfaces_count: >-
+      {{
+        (
+          (pre_ios_output.stdout[1] | regex_findall('(?im)\bup\s+up\b') | length)
+          if ansible_network_os == 'cisco.ios.ios'
+          else (pre_nxos_output.stdout[2] | regex_findall('(?im)\bconnected\b') | length)
+        )
+      }}
+  tags: [pre_checks, pre_post]
+
+- name: Save pre-check snapshot report
+  ansible.builtin.copy:
+    dest: "{{ fabric_report_dir }}/{{ fabric_run_id }}/{{ inventory_hostname }}/pre_check.txt"
+    mode: "0644"
+    content: |
+      ====================================================================
+      PRE-CHECK SNAPSHOT: {{ inventory_hostname }} ({{ ansible_network_os }})
+      ====================================================================
+      {% for cmd in pre_check_commands %}
+      --- COMMAND: {{ cmd }} ---
+      {{ pre_check_results[loop.index0] }}
+
+      {% endfor %}
+  delegate_to: localhost
+  tags: [pre_checks, pre_post]
+
+- name: Display pre-check summary
+  ansible.builtin.debug:
+    msg: "Pre-check complete for {{ inventory_hostname }}: {{ pre_up_interfaces_count }} up/up interfaces recorded."
+  tags: [pre_checks, pre_post]

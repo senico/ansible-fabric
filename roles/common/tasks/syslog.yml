@@ -1,0 +1,50 @@
+---
+- name: Configure Syslog on IOS / IOS-XE
+  cisco.ios.ios_logging_global:
+    config:
+      buffered:
+        size: "{{ syslog_buffered_size }}"
+        severity: "{{ syslog_trap_level }}"
+      trap: "{{ syslog_trap_level }}"
+      source_interface:
+        - interface: "{{ syslog_source_interface }}"
+      hosts: >-
+        {%- set ios_hosts = [] -%}
+        {%- for srv in syslog_servers -%}
+        {%- set _ = ios_hosts.append({'hostname': srv.host}) -%}
+        {%- endfor -%}
+        {{ ios_hosts }}
+      facility: local7
+    state: merged
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [syslog, common]
+
+- name: Configure Syslog timestamps on IOS / IOS-XE
+  cisco.ios.ios_config:
+    lines:
+      - "service timestamps debug datetime msec localtime show-timezone"
+      - "service timestamps log datetime msec localtime show-timezone"
+  when:
+    - ansible_network_os == "cisco.ios.ios"
+    - syslog_timestamps | bool
+  notify: Save IOS / IOS-XE configuration
+  tags: [syslog, common]
+
+- name: Configure Syslog on NX-OS
+  cisco.nxos.nxos_logging_global:
+    config:
+      logfile:
+        name: messages
+        severity: "{{ syslog_trap_level }}"
+      source_interface: "{{ syslog_source_interface }}"
+      hosts: >-
+        {%- set host_list = [] -%}
+        {%- for srv in syslog_servers -%}
+        {%- set _ = host_list.append({'host': srv.host, 'severity': syslog_trap_level, 'use_vrf': nxos_mgmt_vrf}) -%}
+        {%- endfor -%}
+        {{ host_list }}
+    state: merged
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [syslog, common]

@@ -1,0 +1,38 @@
+---
+- name: Run firmware preflight checks
+  ansible.builtin.include_tasks: preflight.yml
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Distribute firmware image to device
+  ansible.builtin.include_tasks: distribute.yml
+  when: upgrade_needed | default(true) | bool
+  tags: [distribute, image_copy, upgrade, firmware]
+
+- name: Execute IOS / IOS-XE firmware upgrade
+  ansible.builtin.include_tasks: upgrade_ios.yml
+  when:
+    - ansible_network_os == "cisco.ios.ios"
+    - upgrade_needed | default(true) | bool
+    - not (firmware_copy_only | bool)
+  tags: [upgrade, set_boot, reload, firmware]
+
+- name: Execute NX-OS firmware upgrade
+  ansible.builtin.include_tasks: upgrade_nxos.yml
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - upgrade_needed | default(true) | bool
+    - not (firmware_copy_only | bool)
+  tags: [upgrade, set_boot, reload, firmware]
+
+- name: Record image staging status in maintenance report
+  ansible.builtin.include_role:
+    name: pre_post_checks
+    tasks_from: report.yml
+  when: firmware_copy_only | bool
+  tags: [distribute, image_copy, verify_image, report, firmware]
+
+- name: Verify running OS version after upgrade
+  ansible.builtin.include_tasks: verify.yml
+  when:
+    - not (firmware_copy_only | bool)
+  tags: [verify, upgrade, firmware]

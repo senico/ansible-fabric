@@ -1,0 +1,76 @@
+---
+- name: Configure SNMP on IOS / IOS-XE
+  cisco.ios.ios_snmp_server:
+    config:
+      location: "{{ snmp_location }}"
+      contact: "{{ snmp_contact }}"
+      trap_source: "{{ snmp_source_interface }}"
+      communities:
+        - name: "{{ snmp_ro_community }}"
+          ro: true
+      groups:
+        - group: NETMON_V3
+          version: v3
+          version_option: priv
+      users: >-
+        {%- set ios_users = [] -%}
+        {%- for u in snmp_v3_users -%}
+        {%- set _ = ios_users.append({
+          'username': u.username,
+          'group': u.group,
+          'version': 'v3',
+          'authentication': {'algorithm': u.auth_proto, 'password': u.auth_pass},
+          'encryption': {'priv': 'aes', 'priv_option': '128', 'password': u.priv_pass}
+        }) -%}
+        {%- endfor -%}
+        {{ ios_users }}
+      hosts: >-
+        {%- set ios_trap_hosts = [] -%}
+        {%- for h in snmp_trap_hosts -%}
+        {%- set _ = ios_trap_hosts.append({
+          'host': h.host,
+          'version': h.version,
+          'community_string': h.user
+        }) -%}
+        {%- endfor -%}
+        {{ ios_trap_hosts }}
+    state: merged
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [snmp, common]
+
+- name: Configure SNMP on NX-OS
+  cisco.nxos.nxos_snmp_server:
+    config:
+      location: "{{ snmp_location }}"
+      contact: "{{ snmp_contact }}"
+      source_interface:
+        traps: "{{ snmp_source_interface }}"
+      communities:
+        - community: "{{ snmp_ro_community }}"
+          group: network-operator
+      users: >-
+        {%- set nx_users = [] -%}
+        {%- for u in snmp_v3_users -%}
+        {%- set _ = nx_users.append({
+          'user': u.username,
+          'authentication': {'algorithm': u.auth_proto, 'password': u.auth_pass},
+          'privacy': {'aes_128': true, 'password': u.priv_pass}
+        }) -%}
+        {%- endfor -%}
+        {{ nx_users }}
+      hosts: >-
+        {%- set nx_trap_hosts = [] -%}
+        {%- for h in snmp_trap_hosts -%}
+        {%- set _ = nx_trap_hosts.append({
+          'host': h.host,
+          'version': h.version,
+          'community': h.user,
+          'vrf': nxos_mgmt_vrf
+        }) -%}
+        {%- endfor -%}
+        {{ nx_trap_hosts }}
+    state: merged
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [snmp, common]

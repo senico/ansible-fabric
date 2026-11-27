@@ -1,0 +1,93 @@
+---
+- name: Set report timestamp and status facts
+  ansible.builtin.set_fact:
+    report_run_id: "{{ fabric_run_id | default(now(fmt='%Y-%m-%d'), true) }}"
+    report_timestamp: "{{ now(fmt='%Y-%m-%d %H:%M:%S') }}"
+    report_status: "{{ 'IMAGE STAGED (' ~ (target_image_filename | default('')) ~ ')' if (firmware_copy_only | default(false) | bool) else 'PASS' }}"
+  tags: [post_checks, pre_post, report, distribute, image_copy, verify_image, firmware]
+
+- name: Ensure report root directory exists
+  ansible.builtin.file:
+    path: "{{ fabric_report_dir }}/{{ report_run_id }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  run_once: true
+  tags: [post_checks, pre_post, report, distribute, image_copy, verify_image, firmware]
+
+- name: Initialize consolidated maintenance report
+  ansible.builtin.copy:
+    dest: "{{ fabric_report_dir }}/{{ report_run_id }}/maintenance_report.md"
+    force: false
+    mode: "0644"
+    content: |
+      # Fabric Maintenance Report ({{ report_run_id }})
+
+      ## Summary
+
+      | Timestamp | Host | Model | Pre Version | Post Version | Interfaces (Pre -> Post) | Status |
+      | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+
+      ## Device Details
+  delegate_to: localhost
+  throttle: 1
+  tags: [post_checks, pre_post, report, distribute, image_copy, verify_image, firmware]
+
+- name: Add device row to maintenance report summary table
+  ansible.builtin.lineinfile:
+    path: "{{ fabric_report_dir }}/{{ report_run_id }}/maintenance_report.md"
+    insertafter: '^\| :--- \|'
+    regexp: '^\| [^|]+ \| {{ inventory_hostname }} \|'
+    line: "| {{ report_timestamp }} | {{ inventory_hostname }} | {{ ansible_net_model | default('N/A') }} | {{ current_os_version | default('N/A') }} | {{ ansible_net_version | default('N/A') }} | {{ pre_up_interfaces_count | default('N/A') }} -> {{ post_up_interfaces_count | default('N/A') }} | {{ report_status }} |"
+  delegate_to: localhost
+  throttle: 1
+  tags: [post_checks, pre_post, report, distribute, image_copy, verify_image, firmware]
+
+- name: Add collapsible device details to maintenance report
+  ansible.builtin.blockinfile:
+    path: "{{ fabric_report_dir }}/{{ report_run_id }}/maintenance_report.md"
+    marker: "<!-- {mark} {{ inventory_hostname }} -->"
+    block: |
+      <details>
+      <summary><b>{{ inventory_hostname }}</b> ({{ ansible_net_model | default('N/A') }}) — {{ report_status }}</summary>
+
+      - **Timestamp:** {{ report_timestamp }}
+      - **Platform OS:** {{ ansible_network_os }}
+      - **Pre -> Post Version:** {{ current_os_version | default('N/A') }} -> {{ ansible_net_version | default('N/A') }}
+      {% if target_image_filename is defined %}
+      - **Target Image:** `{{ target_image_filename }}` (Already on device before run: {{ image_present_on_device | default('N/A') }})
+      {% endif %}
+      - **Up Interfaces (Pre -> Post):** {{ pre_up_interfaces_count | default('N/A') }} -> {{ post_up_interfaces_count | default('N/A') }}
+      - **Config Backup:** `{{ fabric_backup_dir }}/{{ report_run_id }}/{{ inventory_hostname }}/{{ inventory_hostname }}_pre_running.cfg`
+      - **Pre/Post Snapshots:** `{{ fabric_report_dir }}/{{ report_run_id }}/{{ inventory_hostname }}/pre_check.txt`, `post_check.txt`
+      {% if ansible_network_os == 'cisco.nxos.nxos' and nxos_install_status is defined %}
+
+      **NX-OS Install Status:**
+      ```text
+      {{ nxos_install_status.stdout[0] | default('N/A') }}
+      ```
+
+      **NX-OS Snapshot Comparison (`before_maintenance` vs `after_maintenance`):**
+      ```text
+      {{ nxos_install_status.stdout[1] | default('N/A') }}
+      ```
+      {% endif %}
+      {% if ansible_network_os == 'cisco.nxos.nxos' and nxos_post_maint_check is defined and nxos_post_maint_check.stdout is defined %}
+
+      **NX-OS Post-Maintenance System Mode:**
+      ```text
+      {{ nxos_post_maint_check.stdout[0] | default('N/A') }}
+      ```
+      {% endif %}
+      </details>
+  delegate_to: localhost
+  throttle: 1
+  tags: [post_checks, pre_post, report, distribute, image_copy, verify_image, firmware]
+
+- name: Publish maintenance summary stats for AWX / AAP workflows
+  ansible.builtin.set_stats:
+    data:
+      fabric_maintenance_report: "{{ fabric_report_dir }}/{{ report_run_id }}/maintenance_report.md"
+      fabric_last_verified_host: "{{ inventory_hostname }}"
+      fabric_last_verified_version: "{{ ansible_net_version | default('N/A') }}"
+  tags: [post_checks, pre_post, report, distribute, image_copy, verify_image, firmware]

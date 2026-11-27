@@ -1,0 +1,32 @@
+---
+ansible_network_os: cisco.nxos.nxos
+
+# NX-OS defaults
+nxos_mgmt_vrf: management
+mgmt_source_interface: mgmt0
+
+# Nexus-specific platform settings
+firmware_ftp_category: "Switches"
+firmware_filesystem: "bootflash:"
+firmware_install_mode: false
+min_free_space_mb: 2500
+
+target_os_version: "10.5(4)M"
+target_image_filename: "nxos64-cs.10.5.4.M.bin"
+target_image_md5: ""
+
+# Intermediate hop for older 9.3(x) switches (e.g. 9.3(3), 9.3(8)) before 10.5(4)M
+nxos_intermediate_os_version: "9.3(16)"
+nxos_intermediate_image_filename: "nxos.9.3.16.bin"
+nxos_intermediate_image_md5: ""
+
+# Releases eligible to upgrade directly to 10.5(4)M (per Cisco N9K/N3K ISSU matrix)
+nxos_direct_upgrade_prefixes:
+  - "9.3(13)"
+  - "9.3(14)"
+  - "9.3(15)"
+  - "9.3(16)"
+  - "10.2(5)M"
+  - "10.3"
+  - "10.4"
+  - "10.5"

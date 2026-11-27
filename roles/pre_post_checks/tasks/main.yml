@@ -1,0 +1,12 @@
+---
+- name: Backup device running configuration
+  ansible.builtin.include_tasks: backup.yml
+  tags: [backup, pre_post]
+
+- name: Run pre-change operational checks
+  ansible.builtin.include_tasks: pre_checks.yml
+  tags: [pre_checks, pre_post]
+
+- name: Run post-change operational checks
+  ansible.builtin.include_tasks: post_checks.yml
+  tags: [post_checks, pre_post]

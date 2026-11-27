@@ -1,0 +1,104 @@
+---
+- name: Enter NX-OS maintenance mode
+  cisco.nxos.nxos_config:
+    lines:
+      - "system mode maintenance"
+    save_when: always
+  when: nxos_maintenance_mode | bool
+  tags: [upgrade, maintenance, firmware]
+
+- name: Verify NX-OS maintenance mode and interface counters before upgrade
+  cisco.nxos.nxos_command:
+    commands:
+      - "show system mode"
+      - "show interface counters table"
+  register: nxos_pre_maint_check
+  when: nxos_maintenance_mode | bool
+  tags: [upgrade, maintenance, firmware]
+
+- name: Display NX-OS system mode before upgrade
+  ansible.builtin.debug:
+    msg: "{{ nxos_pre_maint_check.stdout[0] }}"
+  when: nxos_maintenance_mode | bool
+  tags: [upgrade, maintenance, firmware]
+
+- name: Save running configuration before NX-OS upgrade
+  cisco.nxos.nxos_config:
+    save_when: always
+  when: not (nxos_maintenance_mode | bool)
+  tags: [upgrade, set_boot, firmware]
+
+- name: Install NX-OS system image and reload
+  cisco.nxos.nxos_command:
+    commands:
+      - command: "install all nxos {{ firmware_filesystem }}{{ target_image_filename }}"
+        prompt: "Do you want to continue"
+        answer: "y"
+  vars:
+    ansible_command_timeout: "{{ firmware_reboot_timeout }}"
+  ignore_errors: true
+  tags: [upgrade, reload, firmware]
+
+- name: Reset persistent connection before waiting for NX-OS reload
+  ansible.builtin.meta: reset_connection
+  tags: [upgrade, reload, firmware]
+
+- name: Wait for NX-OS device to come back online
+  ansible.builtin.wait_for_connection:
+    delay: "{{ firmware_connect_delay }}"
+    timeout: "{{ firmware_reboot_timeout }}"
+  tags: [upgrade, reload, firmware]
+
+- name: Check NX-OS install status and maintenance snapshots
+  cisco.nxos.nxos_command:
+    commands:
+      - "show install all status"
+      - "show snapshots compare before_maintenance after_maintenance"
+  register: nxos_install_status
+  failed_when: false
+  tags: [upgrade, verify, firmware]
+
+- name: Save NX-OS install status and snapshot comparison report
+  ansible.builtin.copy:
+    dest: "{{ fabric_report_dir }}/{{ inventory_hostname }}/nxos_install_status.txt"
+    mode: "0644"
+    content: |
+      ====================================================================
+      NX-OS INSTALL STATUS: {{ inventory_hostname }} ({{ target_image_filename }})
+      ====================================================================
+      --- show install all status ---
+      {{ nxos_install_status.stdout[0] | default('N/A') }}
+
+      --- show snapshots compare before_maintenance after_maintenance ---
+      {{ nxos_install_status.stdout[1] | default('N/A') }}
+  delegate_to: localhost
+  tags: [upgrade, verify, firmware]
+
+- name: Disable NX-OS maintenance mode
+  cisco.nxos.nxos_config:
+    lines:
+      - "no system mode maintenance"
+    save_when: always
+  when:
+    - nxos_maintenance_mode | bool
+    - nxos_exit_maintenance_mode | bool
+  tags: [upgrade, maintenance, firmware]
+
+- name: Verify NX-OS system mode and interface counters after exiting maintenance
+  cisco.nxos.nxos_command:
+    commands:
+      - "show system mode"
+      - "show interface counters table"
+  register: nxos_post_maint_check
+  when:
+    - nxos_maintenance_mode | bool
+    - nxos_exit_maintenance_mode | bool
+  tags: [upgrade, maintenance, firmware]
+
+- name: Display NX-OS system mode after upgrade
+  ansible.builtin.debug:
+    msg: "{{ nxos_post_maint_check.stdout[0] }}"
+  when:
+    - nxos_maintenance_mode | bool
+    - nxos_exit_maintenance_mode | bool
+  tags: [upgrade, maintenance, firmware]

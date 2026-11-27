@@ -1,0 +1,72 @@
+---
+save_config_on_change: true
+
+# Source interfaces (default to platform mgmt_source_interface)
+ntp_source_interface: "{{ mgmt_source_interface }}"
+syslog_source_interface: "{{ mgmt_source_interface }}"
+tacacs_source_interface: "{{ mgmt_source_interface }}"
+snmp_source_interface: "{{ mgmt_source_interface }}"
+dns_source_interface: "{{ mgmt_source_interface }}"
+
+# DNS configuration
+dns_domain_name: corp.example.com
+dns_lookup_enabled: true
+dns_servers:
+  - 10.10.10.10
+  - 10.10.10.11
+
+# NTP configuration
+ntp_servers:
+  - server: 10.10.10.20
+    prefer: true
+  - server: 10.10.10.21
+    prefer: false
+
+# Syslog configuration
+syslog_buffered_size: 65536
+syslog_trap_level: informational
+syslog_timestamps: true
+syslog_servers:
+  - host: 10.10.10.30
+    port: 514
+    protocol: udp
+  - host: 10.10.10.31
+    port: 514
+    protocol: udp
+
+# SNMP configuration
+snmp_location: "{{ lookup('env', 'SNMP_LOCATION') | default('DC1 - Core Infrastructure', true) }}"
+snmp_contact: "{{ lookup('env', 'SNMP_CONTACT') | default('noc@example.com', true) }}"
+snmp_ro_community: "{{ vault_snmp_ro_community | default(lookup('env', 'SNMP_RO_COMMUNITY'), true) | default('CHANGE_ME_RO', true) }}"
+snmp_v3_users:
+  - username: snmpv3_mon
+    group: NETMON_V3
+    auth_proto: sha
+    auth_pass: "{{ vault_snmpv3_auth_pass | default(lookup('env', 'SNMPV3_AUTH_PASS'), true) | default('CHANGE_ME_AUTH', true) }}"
+    priv_proto: aes-128
+    priv_pass: "{{ vault_snmpv3_priv_pass | default(lookup('env', 'SNMPV3_PRIV_PASS'), true) | default('CHANGE_ME_PRIV', true) }}"
+snmp_trap_hosts:
+  - host: 10.10.10.30
+    version: "3"
+    user: snmpv3_mon
+
+# TACACS+ / AAA configuration
+tacacs_group_name: TACACS_FABRIC
+tacacs_servers:
+  - name: ISE-01
+    host: 10.10.10.40
+    key: "{{ vault_tacacs_key | default(lookup('env', 'TACACS_KEY'), true) | default('CHANGE_ME_TACACS', true) }}"
+    timeout: 5
+  - name: ISE-02
+    host: 10.10.10.41
+    key: "{{ vault_tacacs_key | default(lookup('env', 'TACACS_KEY'), true) | default('CHANGE_ME_TACACS', true) }}"
+    timeout: 5
+
+# Hardening / Banner
+banner_motd: |
+  **************************************************************************
+  * AUTHORIZED ACCESS ONLY - ALL SESSIONS ARE LOGGED AND MONITORED         *
+  **************************************************************************
+ssh_version: 2
+ssh_timeout: 60
+ssh_retries: 3

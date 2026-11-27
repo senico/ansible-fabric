@@ -1,0 +1,26 @@
+---
+- name: Configure NTP on IOS / IOS-XE
+  cisco.ios.ios_ntp_global:
+    config:
+      source: "{{ ntp_source_interface }}"
+      servers: >-
+        {{
+          ntp_servers | map('combine', {'use_vrf': omit}) | list
+        }}
+    state: merged
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [ntp, common]
+
+- name: Configure NTP on NX-OS
+  cisco.nxos.nxos_ntp_global:
+    config:
+      source_interface: "{{ ntp_source_interface }}"
+      servers: >-
+        {{
+          ntp_servers | map('combine', {'use_vrf': nxos_mgmt_vrf}) | list
+        }}
+    state: merged
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [ntp, common]

@@ -1,0 +1,12 @@
+---
+ansible_network_os: cisco.ios.ios
+
+# Catalyst IOS-XE defaults
+mgmt_source_interface: Loopback0
+
+# Catalyst-specific platform settings
+firmware_ftp_category: "Switches"
+firmware_filesystem: "flash:"
+target_os_version: "17.12.4"
+target_image_filename: "cat9k_iosxe.17.12.04.SPA.bin"
+target_image_md5: ""

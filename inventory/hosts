@@ -1,0 +1,21 @@
+[nexus]
+nx-sw-01 ansible_host=10.10.0.11
+nx-sw-02 ansible_host=10.10.0.12
+
+[catalyst]
+cat-core-01 ansible_host=10.10.1.11
+cat-acc-01 ansible_host=10.10.1.21
+
+[routers]
+rtr-wan-01 ansible_host=10.10.2.11
+rtr-wan-02 ansible_host=10.10.2.12
+
+[wave_1]
+nx-sw-01
+cat-core-01
+cat-acc-01
+rtr-wan-01
+
+[wave_2]
+nx-sw-02
+rtr-wan-02

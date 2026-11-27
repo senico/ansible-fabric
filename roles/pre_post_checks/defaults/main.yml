@@ -1,0 +1,25 @@
+---
+fail_on_interface_drop: true
+fabric_run_id: "{{ change_id | default(now(fmt='%Y-%m-%d'), true) }}"
+
+pre_post_commands_ios:
+  - "show version"
+  - "show ip interface brief"
+  - "show interfaces status"
+  - "show cdp neighbors"
+  - "show spanning-tree summary"
+  - "show ip ospf neighbor"
+  - "show ip bgp summary"
+  - "show ntp status"
+
+pre_post_commands_nxos:
+  - "show version"
+  - "show system resources"
+  - "show interface status"
+  - "show ip route summary vrf all"
+  - "show environment"
+  - "show logging last 200"
+
+pre_post_commands_nxos_optional:
+  - "show ip bgp summary vrf all"
+  - "show ip ospf neighbors"

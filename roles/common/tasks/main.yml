@@ -1,0 +1,28 @@
+---
+- name: Configure DNS global settings
+  ansible.builtin.include_tasks: dns.yml
+  tags: [dns, common]
+
+- name: Configure NTP global settings
+  ansible.builtin.include_tasks: ntp.yml
+  tags: [ntp, common]
+
+- name: Configure Syslog global settings
+  ansible.builtin.include_tasks: syslog.yml
+  tags: [syslog, common]
+
+- name: Configure SNMP global settings
+  ansible.builtin.include_tasks: snmp.yml
+  tags: [snmp, common]
+
+- name: Configure TACACS+ and AAA settings
+  ansible.builtin.include_tasks: tacacs.yml
+  tags: [tacacs, aaa, common]
+
+- name: Configure SSH, banner, and global hardening
+  ansible.builtin.include_tasks: hardening.yml
+  tags: [hardening, ssh, banner, common]
+
+- name: Flush handlers to save configuration if modified
+  ansible.builtin.meta: flush_handlers
+  tags: [save, common]

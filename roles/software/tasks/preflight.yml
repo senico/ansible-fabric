@@ -1,0 +1,123 @@
+---
+- name: Ensure target OS version and image filename are provided
+  ansible.builtin.assert:
+    that:
+      - target_os_version | default('') | length > 0
+      - target_image_filename | default('') | length > 0
+    fail_msg: >-
+      target_os_version and target_image_filename must be provided at runtime
+      (via -e, AWX Survey, or a gitignored local_vars.yml).
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Gather IOS / IOS-XE version and filesystem info
+  cisco.ios.ios_facts:
+    gather_subset:
+      - hardware
+  when: ansible_network_os == "cisco.ios.ios"
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Gather NX-OS version and filesystem info
+  cisco.nxos.nxos_facts:
+    gather_subset:
+      - hardware
+  when: ansible_network_os == "cisco.nxos.nxos"
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Determine if OS upgrade is required
+  ansible.builtin.set_fact:
+    current_os_version: "{{ ansible_net_version | default('unknown') }}"
+    upgrade_needed: "{{ target_os_version not in (ansible_net_version | default('')) }}"
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Resolve NX-OS intermediate upgrade hop if current version cannot jump directly to target
+  ansible.builtin.set_fact:
+    target_os_version: "{{ nxos_intermediate_os_version }}"
+    target_image_filename: "{{ nxos_intermediate_image_filename }}"
+    target_image_md5: "{{ nxos_intermediate_image_md5 | default('') }}"
+    nxos_intermediate_hop_selected: true
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - upgrade_needed | bool
+    - nxos_intermediate_os_version | default('') | length > 0
+    - nxos_intermediate_image_filename | default('') | length > 0
+    - nxos_direct_upgrade_prefixes is defined
+    - (nxos_direct_upgrade_prefixes | select('in', current_os_version) | list | length) == 0
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Fail if NX-OS switch requires an intermediate hop and none was provided
+  ansible.builtin.fail:
+    msg: >-
+      {{ inventory_hostname }} is running {{ current_os_version }}, which cannot jump directly to {{ target_os_version }}.
+      Provide nxos_intermediate_os_version and nxos_intermediate_image_filename (or target an intermediate release directly).
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - upgrade_needed | bool
+    - not (nxos_intermediate_hop_selected | default(false) | bool)
+    - nxos_direct_upgrade_prefixes is defined
+    - (nxos_direct_upgrade_prefixes | select('in', current_os_version) | list | length) == 0
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Check NX-OS vPC role before upgrade
+  cisco.nxos.nxos_command:
+    commands:
+      - "show vpc"
+  register: nxos_vpc_check
+  failed_when: false
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - nxos_check_vpc_standby | bool
+    - not (firmware_copy_only | bool)
+  tags: [preflight, upgrade, firmware]
+
+- name: Ensure NX-OS switch is not vPC operational primary before upgrade
+  ansible.builtin.assert:
+    that:
+      - >-
+        'vPC role' not in nxos_vpc_check.stdout[0]
+        or 'secondary' in (nxos_vpc_check.stdout[0] | regex_search('(?im)vPC role.*') | default(''))
+    fail_msg: >-
+      {{ inventory_hostname }} is currently the vPC operational primary!
+      Ensure any vPC domain is in standby/secondary role before upgrading.
+    success_msg: "{{ inventory_hostname }} vPC standby check passed."
+  when:
+    - ansible_network_os == "cisco.nxos.nxos"
+    - nxos_check_vpc_standby | bool
+    - not (firmware_copy_only | bool)
+    - nxos_vpc_check.stdout is defined
+  tags: [preflight, upgrade, firmware]
+
+- name: Check if target image already exists on device
+  cisco.ios.ios_command:
+    commands:
+      - "dir {{ firmware_filesystem }}{{ target_image_filename }}"
+  register: ios_dir_check
+  failed_when: false
+  when: ansible_network_os == "cisco.ios.ios"
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Check if target image already exists on NX-OS device
+  cisco.nxos.nxos_command:
+    commands:
+      - "dir {{ firmware_filesystem }}{{ target_image_filename }}"
+  register: nxos_dir_check
+  failed_when: false
+  when: ansible_network_os == "cisco.nxos.nxos"
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Record whether image copy is needed
+  ansible.builtin.set_fact:
+    image_present_on_device: >-
+      {%- set dir_list = (ios_dir_check.stdout if ansible_network_os == 'cisco.ios.ios' else nxos_dir_check.stdout) | default([]) -%}
+      {%- set dir_out = (dir_list | first | default('')) if (dir_list | length > 0) else '' -%}
+      {{
+        (target_image_filename in dir_out)
+        and (dir_out is not search('(?i)(no such file|not found|%error|error opening)'))
+      }}
+  tags: [preflight, distribute, upgrade, firmware]
+
+- name: Display firmware preflight summary
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} | Current: {{ current_os_version }} | Target: {{ target_os_version }} |
+      Upgrade needed: {{ upgrade_needed }} | Image on device: {{ image_present_on_device }}
+  tags: [preflight, distribute, upgrade, firmware]

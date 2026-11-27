@@ -1,0 +1,8 @@
+---
+- name: Standalone pre/post operational checks and config backup
+  hosts: "{{ target_hosts | default('all') }}"
+  gather_facts: false
+
+  roles:
+    - role: pre_post_checks
+      tags: [pre_checks, post_checks, pre_post, backup]

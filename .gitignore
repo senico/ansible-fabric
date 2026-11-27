@@ -1,0 +1,19 @@
+# Generated backups, reports, and per-change files from console runs
+backups/
+reports/
+changes/
+inventory/CHG*
+
+# Firmware binaries (do not commit large .bin files to Git)
+images/*.bin
+images/*.tar
+
+# Secrets / Vault / Local overrides
+*vault*.yml
+*.vault
+*local*.yml
+
+# Ansible & OS artifacts
+*.retry
+.DS_Store
+__pycache__/

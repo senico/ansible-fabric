@@ -1,0 +1,12 @@
+---
+ansible_network_os: cisco.ios.ios
+
+# Router IOS-XE defaults
+mgmt_source_interface: Loopback0
+
+# Router-specific platform settings
+firmware_ftp_category: "Routers"
+firmware_filesystem: "bootflash:"
+target_os_version: "17.12.4"
+target_image_filename: "c8000be-universalk9.17.12.04.SPA.bin"
+target_image_md5: ""

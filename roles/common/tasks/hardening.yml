@@ -1,0 +1,58 @@
+---
+- name: Configure MOTD banner on IOS / IOS-XE
+  cisco.ios.ios_banner:
+    banner: motd
+    text: "{{ banner_motd }}"
+    state: present
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [banner, hardening, common]
+
+- name: Configure SSH and global hardening on IOS / IOS-XE
+  cisco.ios.ios_config:
+    lines:
+      - "service password-encryption"
+      - "no ip http server"
+      - "ip http secure-server"
+      - "ip ssh version {{ ssh_version }}"
+      - "ip ssh time-out {{ ssh_timeout }}"
+      - "ip ssh authentication-retries {{ ssh_retries }}"
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [ssh, hardening, common]
+
+- name: Harden VTY lines on IOS / IOS-XE
+  cisco.ios.ios_config:
+    parents: "line vty 0 15"
+    lines:
+      - "transport input ssh"
+      - "exec-timeout 15 0"
+  when: ansible_network_os == "cisco.ios.ios"
+  notify: Save IOS / IOS-XE configuration
+  tags: [ssh, hardening, common]
+
+- name: Configure MOTD banner on NX-OS
+  cisco.nxos.nxos_banner:
+    banner: motd
+    text: "{{ banner_motd }}"
+    state: present
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [banner, hardening, common]
+
+- name: Enable SSH feature on NX-OS
+  cisco.nxos.nxos_feature:
+    feature: ssh
+    state: enabled
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [ssh, hardening, common]
+
+- name: Harden VTY lines on NX-OS
+  cisco.nxos.nxos_config:
+    parents: "line vty"
+    lines:
+      - "exec-timeout 15"
+  when: ansible_network_os == "cisco.nxos.nxos"
+  notify: Save NX-OS configuration
+  tags: [ssh, hardening, common]
