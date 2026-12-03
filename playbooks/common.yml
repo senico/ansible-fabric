@@ -46,3 +46,9 @@
         name: pre_post_checks
         tasks_from: post_checks.yml
       tags: [post_checks, pre_post]
+
+    - name: Run opt-in AI snapshot review
+      ansible.builtin.include_role:
+        name: pre_post_checks
+        tasks_from: ai_check.yml
+      tags: [ai_check, never]

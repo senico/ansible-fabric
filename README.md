@@ -60,6 +60,11 @@ export SNMPV3_PRIV_PASS="your-v3-priv-pass"
 export TACACS_KEY="your-tacacs-key"
 export SNMP_LOCATION="DC1 - Core Infrastructure"
 export SNMP_CONTACT="noc@example.com"
+
+# Optional AI check (only runs with --tags ai_check)
+export AI_API_URL="https://api.openai.com/v1/chat/completions"
+export AI_API_KEY="your-api-key"
+export AI_MODEL="gpt-4o-mini"
 ```
 
 ## Common Usage Examples
@@ -111,11 +116,12 @@ Run batched upgrade (2 devices at a time — **requires downtime / maintenance w
 ansible-playbook playbooks/software.yml -l catalyst -u netadmin -k -e "upgrade_batch_size=2"
 ```
 
-### 3. Standalone Pre/Post Checks & Backups
+### 3. Standalone Pre/Post Checks, Backups & AI Review
 
 ```bash
 ansible-playbook playbooks/pre_post_checks.yml -i inventory/CHG0012345 --tags "backup,pre_checks" -u netadmin -k -e "change_id=CHG0012345"
-ansible-playbook playbooks/pre_post_checks.yml -i inventory/CHG0012345 --tags "post_checks" -u netadmin -k -e "change_id=CHG0012345"
+ansible-playbook playbooks/pre_post_checks.yml -i inventory/CHG0012345 --tags "post_checks,ai_check" -u netadmin -k -e "change_id=CHG0012345"
+ansible-playbook playbooks/pre_post_checks.yml -i inventory/CHG0012345 --tags "ai_check" -e "change_id=CHG0012345"
 ```
 
 ## AWX / Ansible Automation Platform (AAP) Setup
@@ -127,16 +133,17 @@ This repository is ready for both CLI console runs and AWX/AAP:
 3. **Credentials:**
    - Attach a **Machine** or **Network** Credential with **Prompt on launch** enabled for SSH/enable credentials.
    - For FTP image downloads, attach an **AWX Custom Credential** injecting `FTP_SERVER`, `FTP_PATH`, `FTP_USER`, and `FTP_PASSWORD` as environment variables (with `FTP_PASSWORD` marked secret). Do not store credentials or server IPs in `group_vars/` or `defaults/`.
+   - For optional AI snapshot checks (`--tags ai_check`), attach an **AWX Custom Credential** injecting `AI_API_URL`, `AI_API_KEY` (or `AI_API_TOKEN`), and `AI_MODEL` (with `AI_API_KEY` marked secret).
 4. **Job Templates:**
    - **Common:** `playbooks/common.yml` (Prompt on launch: **Limit**, Survey: `change_id`)
    - **Software Upgrade:** `playbooks/software.yml` (Prompt on launch: **Limit** e.g. `nexus:&wave_1`, Survey: `change_id`, `target_os_version`, `target_image_filename`, `target_image_md5`, `firmware_copy_only`, `upgrade_batch_size`, `nxos_exit_maintenance_mode`)
-   - **Pre/Post Checks:** `playbooks/pre_post_checks.yml` (Prompt on launch: **Limit**, **Tags**: `backup` / `pre_checks` / `post_checks`, Survey: `change_id`)
+   - **Pre/Post Checks:** `playbooks/pre_post_checks.yml` (Prompt on launch: **Limit**, **Tags**: `backup` / `pre_checks` / `post_checks` / `ai_check`, Survey: `change_id`)
 5. **Persistent Storage (Optional):** In AWX Execution Environments, `backups/`, `reports/`, and `images/` default to paths inside the ephemeral job container. Mount a persistent volume or override `fabric_backup_dir`, `fabric_report_dir`, and `fabric_image_dir` in Extra Variables if needed.
 
 ## Available Tags
 
 | Category | Tags |
 | :--- | :--- |
-| **Pre/Post & Backup** | `pre_checks`, `post_checks`, `pre_post`, `backup`, `report` |
+| **Pre/Post & Backup** | `pre_checks`, `post_checks`, `pre_post`, `backup`, `report`, `ai_check` |
 | **Common** | `common`, `dns`, `ntp`, `syslog`, `snmp`, `tacacs`, `aaa`, `ssh`, `banner`, `hardening`, `save` |
 | **Firmware** | `firmware`, `preflight`, `distribute`, `image_copy`, `verify_image`, `upgrade`, `set_boot`, `reload`, `verify` |

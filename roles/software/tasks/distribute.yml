@@ -153,6 +153,49 @@
     - target_image_md5 | default('') | length > 0
   tags: [distribute, verify_image, upgrade, firmware]
 
+- name: Ensure report directory exists for pre-upgrade checks
+  ansible.builtin.file:
+    path: "{{ fabric_report_dir }}/{{ fabric_run_id | default(now(fmt='%Y-%m-%d'), true) }}/{{ inventory_hostname }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  tags: [distribute, verify_image, upgrade, firmware]
+
+- name: Run IOS-XE install and platform pre-upgrade checks
+  cisco.ios.ios_command:
+    commands:
+      - "show install summary"
+      - "show boot"
+      - "show platform"
+      - "dir {{ firmware_filesystem }}"
+  register: ios_pre_upgrade_result
+  failed_when: false
+  when: ansible_network_os == "cisco.ios.ios"
+  tags: [distribute, verify_image, upgrade, firmware]
+
+- name: Save IOS-XE pre-upgrade check report
+  ansible.builtin.copy:
+    dest: "{{ fabric_report_dir }}/{{ fabric_run_id | default(now(fmt='%Y-%m-%d'), true) }}/{{ inventory_hostname }}/ios_pre_upgrade_checks.txt"
+    mode: "0644"
+    content: |
+      ====================================================================
+      IOS-XE PRE-UPGRADE CHECKS: {{ inventory_hostname }} ({{ target_image_filename }})
+      ====================================================================
+      --- show install summary ---
+      {{ ios_pre_upgrade_result.stdout[0] | default('N/A') }}
+
+      --- show boot ---
+      {{ ios_pre_upgrade_result.stdout[1] | default('N/A') }}
+
+      --- show platform ---
+      {{ ios_pre_upgrade_result.stdout[2] | default('N/A') }}
+
+      --- dir {{ firmware_filesystem }} ---
+      {{ ios_pre_upgrade_result.stdout[3] | default('N/A') }}
+  delegate_to: localhost
+  when: ansible_network_os == "cisco.ios.ios"
+  tags: [distribute, verify_image, upgrade, firmware]
+
 - name: Run NX-OS install impact and incompatibility checks
   cisco.nxos.nxos_command:
     commands:
@@ -166,20 +209,9 @@
     - nxos_pre_upgrade_impact_check | bool
   tags: [distribute, verify_image, upgrade, firmware]
 
-- name: Ensure report directory exists for NX-OS pre-upgrade checks
-  ansible.builtin.file:
-    path: "{{ fabric_report_dir }}/{{ inventory_hostname }}"
-    state: directory
-    mode: "0755"
-  delegate_to: localhost
-  when:
-    - ansible_network_os == "cisco.nxos.nxos"
-    - nxos_pre_upgrade_impact_check | bool
-  tags: [distribute, verify_image, upgrade, firmware]
-
 - name: Save NX-OS impact and incompatibility report
   ansible.builtin.copy:
-    dest: "{{ fabric_report_dir }}/{{ inventory_hostname }}/nxos_pre_upgrade_checks.txt"
+    dest: "{{ fabric_report_dir }}/{{ fabric_run_id | default(now(fmt='%Y-%m-%d'), true) }}/{{ inventory_hostname }}/nxos_pre_upgrade_checks.txt"
     mode: "0644"
     content: |
       ====================================================================
